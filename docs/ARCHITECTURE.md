@@ -12,7 +12,7 @@ Phase 2 is the same platform declared in Terraform, plus an event-driven ingesti
 
 *Figure 2. Phase 2. The data path is the same. A new object in a raw bucket starts a per-domain pipeline. Quarantine, alarms, and a dead-letter queue are added. Resource names carry `-tf` so the hand-built stack can remain.*
 
-There is no SVG source in the repository. These PNG diagrams are the architecture records.
+There is no SVG source for these architecture diagrams. These PNG diagrams are the architecture records.
 
 ## Domain boundary
 

@@ -1,4 +1,4 @@
-![FedMesh — Federated learning on a Data Mesh](docs/images/overview/fedmesh-banner.png)
+![FedMesh](assets/fedmesh-cover.svg)
 
 # FedMesh
 
@@ -30,7 +30,7 @@ The implementation runs in one AWS Academy account, in `us-east-1`, under the sh
 
 *Phase 2. The same training loop, declared in Terraform. Object creation starts a per-domain pipeline. Quarantine, alarms, and a dead-letter queue are new.*
 
-Component interaction, including what is centralized and what stays in the domain, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). There is no SVG source in the repository.
+Component interaction, including what is centralized and what stays in the domain, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). There is no SVG source for these architecture diagrams in the repository.
 
 ## Design principles
 
