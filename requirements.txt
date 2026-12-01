@@ -1,0 +1,8 @@
+# Dependencies for the local federated simulation in fl_local/.
+# Versions are the ones used to produce the published simulation output.
+numpy==2.4.1
+pandas==3.0.0
+
+# sagemaker/requirements.txt is separate. It is installed inside the
+# SageMaker training container and currently lists pyarrow only.
+# The AWS helper scripts import boto3, which the Lambda runtime already provides.

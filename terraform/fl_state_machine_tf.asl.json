@@ -1,0 +1,261 @@
+{
+  "Comment": "Plan Federated Learning fedmesh : N rounds FedAvg",
+  "StartAt": "Initialiser",
+  "States": {
+    "Initialiser": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "arn:aws:lambda:us-east-1:050345396233:function:fedmesh-fl-initialiser-tf",
+        "Payload": {}
+      },
+      "ResultSelector": {
+        "round.$": "$.Payload.round",
+        "domaines.$": "$.Payload.domaines"
+      },
+      "ResultPath": "$.etat",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "EntrainerTrois"
+    },
+    "EntrainerTrois": {
+      "Type": "Map",
+      "Comment": "1 job SageMaker par domaine, en parallele",
+      "ItemsPath": "$.etat.domaines",
+      "MaxConcurrency": 3,
+      "ItemSelector": {
+        "domaine.$": "$$.Map.Item.Value",
+        "round.$": "$.etat.round",
+        "round_precedent.$": "States.MathAdd($.etat.round, -1)",
+        "epochs.$": "$.epochs",
+        "lr.$": "$.lr",
+        "exec.$": "$$.Execution.Name"
+      },
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "INLINE"
+        },
+        "StartAt": "JobSageMaker",
+        "States": {
+          "JobSageMaker": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::sagemaker:createTrainingJob.sync",
+            "Parameters": {
+              "TrainingJobName.$": "States.Format('fedmesh-{}-r{}-{}', $.domaine, $.round, $.exec)",
+              "AlgorithmSpecification": {
+                "TrainingImage": "683313688378.dkr.ecr.us-east-1.amazonaws.com/sagemaker-scikit-learn:1.2-1-cpu-py3",
+                "TrainingInputMode": "File"
+              },
+              "RoleArn": "arn:aws:iam::050345396233:role/LabRole",
+              "InputDataConfig": [
+                {
+                  "ChannelName": "train",
+                  "DataSource": {
+                    "S3DataSource": {
+                      "S3DataType": "S3Prefix",
+                      "S3DataDistributionType": "FullyReplicated",
+                      "S3Uri.$": "States.Format('s3://fedmesh-{}-curated-tf-482915/etudiants/', $.domaine)"
+                    }
+                  }
+                },
+                {
+                  "ChannelName": "global",
+                  "DataSource": {
+                    "S3DataSource": {
+                      "S3DataType": "S3Prefix",
+                      "S3DataDistributionType": "FullyReplicated",
+                      "S3Uri.$": "States.Format('s3://fedmesh-fl-artifacts-tf-482915/global/round_{}/', $.round_precedent)"
+                    }
+                  }
+                }
+              ],
+              "OutputDataConfig": {
+                "S3OutputPath.$": "States.Format('s3://fedmesh-fl-artifacts-tf-482915/local-weights/{}/round_{}/', $.domaine, $.round)"
+              },
+              "ResourceConfig": {
+                "InstanceType": "ml.m5.large",
+                "InstanceCount": 1,
+                "VolumeSizeInGB": 5
+              },
+              "StoppingCondition": {
+                "MaxRuntimeInSeconds": 900
+              },
+              "HyperParameters": {
+                "sagemaker_program": "\"train.py\"",
+                "sagemaker_submit_directory": "\"s3://fedmesh-fl-artifacts-tf-482915/code/sourcedir.tar.gz\"",
+                "sagemaker_region": "\"us-east-1\"",
+                "sagemaker_container_log_level": "20",
+                "epochs.$": "$.epochs",
+                "lr.$": "$.lr",
+                "domaine.$": "$.domaine"
+              },
+              "Tags": [
+                {
+                  "Key": "projet",
+                  "Value": "fedmesh"
+                },
+                {
+                  "Key": "domaine",
+                  "Value.$": "$.domaine"
+                },
+                {
+                  "Key": "proprietaire",
+                  "Value.$": "States.Format('equipe-data-{}', $.domaine)"
+                }
+              ]
+            },
+            "ResultSelector": {
+              "statut.$": "$.TrainingJobStatus"
+            },
+            "End": true,
+            "Retry": [
+              {
+                "ErrorEquals": [
+                  "SageMaker.AmazonSageMakerException",
+                  "SageMaker.ThrottlingException",
+                  "SageMaker.ResourceLimitExceededException"
+                ],
+                "IntervalSeconds": 10,
+                "MaxAttempts": 5,
+                "BackoffRate": 2
+              }
+            ]
+          }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [
+        {
+          "ErrorEquals": [
+            "States.ALL"
+          ],
+          "ResultPath": "$.erreur",
+          "Next": "EchecFL"
+        }
+      ],
+      "Next": "Agreger"
+    },
+    "Agreger": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "arn:aws:lambda:us-east-1:050345396233:function:fedmesh-fl-agreger-tf",
+        "Payload": {
+          "round.$": "$.etat.round",
+          "domaines.$": "$.etat.domaines"
+        }
+      },
+      "ResultSelector": {
+        "resultats.$": "$.Payload"
+      },
+      "ResultPath": "$.agregation",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "Evaluer"
+    },
+    "Evaluer": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "arn:aws:lambda:us-east-1:050345396233:function:fedmesh-fl-evaluer-tf",
+        "Payload": {
+          "round.$": "$.etat.round",
+          "agregation.$": "$.agregation.resultats"
+        }
+      },
+      "ResultSelector": {
+        "accuracy_globale.$": "$.Payload.accuracy_globale",
+        "loss_globale.$": "$.Payload.loss_globale"
+      },
+      "ResultPath": "$.evaluation",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "RoundInferieurAN"
+    },
+    "RoundInferieurAN": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.etat.round",
+          "NumericLessThanPath": "$.n_rounds",
+          "Next": "RoundSuivant"
+        }
+      ],
+      "Default": "Publier"
+    },
+    "RoundSuivant": {
+      "Type": "Pass",
+      "Parameters": {
+        "n_rounds.$": "$.n_rounds",
+        "epochs.$": "$.epochs",
+        "lr.$": "$.lr",
+        "etat": {
+          "round.$": "States.MathAdd($.etat.round, 1)",
+          "domaines.$": "$.etat.domaines"
+        }
+      },
+      "Next": "EntrainerTrois"
+    },
+    "Publier": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "arn:aws:lambda:us-east-1:050345396233:function:fedmesh-fl-publier-tf",
+        "Payload": {
+          "round.$": "$.etat.round"
+        }
+      },
+      "ResultSelector": {
+        "modele.$": "$.Payload.modele"
+      },
+      "ResultPath": "$.publication",
+      "Retry": [
+        {
+          "ErrorEquals": [
+            "Lambda.ServiceException",
+            "Lambda.TooManyRequestsException"
+          ],
+          "IntervalSeconds": 2,
+          "MaxAttempts": 3,
+          "BackoffRate": 2
+        }
+      ],
+      "Next": "Termine"
+    },
+    "Termine": {
+      "Type": "Succeed"
+    },
+    "EchecFL": {
+      "Type": "Fail",
+      "Error": "EchecEntrainementFL",
+      "Cause": "Un job SageMaker a echoue"
+    }
+  }
+}
